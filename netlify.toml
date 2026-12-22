@@ -1,0 +1,7 @@
+# Configuração de publicação no Netlify (usada quando o site é ligado ao repositório do GitHub)
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
