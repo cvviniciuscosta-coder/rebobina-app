@@ -11,6 +11,8 @@ import './styles/main.css';
 import { ICONES, ICONES_EST } from './ui/icones';
 import { CURIOSIDADES_EPOCA } from './domain/curiosidades';
 import { ERAS_ESTILO, RECEITAS } from './domain/receitas';
+import { descreverAparelho, ehCelular, ehIOS, ehSafari } from './ui/plataforma';
+import { capaDoVideo } from './media/capa';
 import {
   type AspectoVideo,
   type CarimboCamera,
@@ -96,6 +98,7 @@ function criarRascunhoLimpo() {
       mostrarAbertura: true,
       fadeInicioFim: true,
       corteSuave: true,
+      assinatura: true,
       statusTexto: 'PLAY',
       modoFita: 'SP' as 'SP' | 'LP' | 'EP',
       dataLugarTexto: dataLugarRetroPadrao(),
@@ -331,6 +334,18 @@ function formatarMinSeg(seg: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+/** Recados da última montagem (ex.: vídeo que este aparelho não conseguiu abrir). */
+let avisosDaMontagem: string[] = [];
+
+/** Erro já escrito para quem usa o app (sem jargão). */
+class ErroAmigavel extends Error {
+  titulo: string;
+  constructor(titulo: string, texto: string) {
+    super(texto);
+    this.titulo = titulo;
+  }
+}
+
 function renderOsdEstudio(): string {
   // O visor é desenhado no canvas com a mesma letra de videocassete do vídeo gravado
   return '<canvas id="osd-canvas" class="est-osd-canvas" aria-hidden="true"></canvas>';
@@ -344,7 +359,8 @@ function renderMetaEstudio(): string {
     material > 0 && material < p.duracaoMusica * 0.95
       ? `<div class="est-aviso">Você tem ${formatarMinSeg(material)} de vídeo para ${formatarMinSeg(p.duracaoMusica)} de música, então algumas cenas vão se repetir. Dá para pôr mais vídeos ou escolher um trecho menor na aba Trilha.</div>`
       : '';
-  return `${p.segmentos.length} CENAS · ${formatarMinSeg(p.duracaoMusica)}${bpm}${aviso}`;
+  const extras = avisosDaMontagem.map((a) => `<div class="est-aviso">${escapeHtml(a)}</div>`).join('');
+  return `${p.segmentos.length} CENAS · ${formatarMinSeg(p.duracaoMusica)}${bpm}${aviso}${extras}`;
 }
 
 function renderPainelEstudio(): string {
@@ -493,7 +509,7 @@ function renderPainelConteudo(): string {
       </div>
       <div class="est-duas">
         <label class="est-btn-contorno">
-          <input type="file" id="est-trocar-musica" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,.opus,audio/*" />
+          <input type="file" id="est-trocar-musica" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,.opus,audio/*,.mp4,.mov,.m4v,video/mp4,video/quicktime" />
           Trocar música
         </label>
         <button type="button" class="est-btn-contorno" id="est-abrir-trilhas" aria-expanded="false">Trilha da Rebobina</button>
@@ -531,13 +547,15 @@ function renderRapidos(): string {
     ['ativo', 'Visor', 'SP, PLAY e o contador na tela'],
     ['mostrarAbertura', 'Título', 'Nome da fita no começo do vídeo'],
     ['fadeInicioFim', 'Fade', 'Abre e fecha o vídeo no escuro, com a música baixando junto'],
+    ['assinatura', 'Assinatura', '“Gravado no Rebobina” nos últimos segundos do clipe'],
   ];
+  const ligada = (k: keyof CarimboCamera) => (k === 'assinatura' ? c.assinatura !== false : Boolean(c[k]));
   return `
     <div class="est-rapidos" role="group" aria-label="Ligar e desligar">
       ${chaves
         .map(
           ([k, rot, dica]) =>
-            `<span class="est-rapido-grupo"><button type="button" role="switch" class="est-rapido ${c[k] ? 'is-on' : ''}" data-est-rapido="${k}" aria-checked="${Boolean(c[k])}" title="${dica}"><span class="est-mini-switch" aria-hidden="true"><span></span></span>${rot}</button>${
+            `<span class="est-rapido-grupo"><button type="button" role="switch" class="est-rapido ${ligada(k) ? 'is-on' : ''}" data-est-rapido="${k}" aria-checked="${ligada(k)}" title="${dica}"><span class="est-mini-switch" aria-hidden="true"><span></span></span>${rot}</button>${
               k === 'ativo' && c.ativo
                 ? `<span class="est-tam" role="radiogroup" aria-label="Tamanho do visor"><button type="button" role="radio" aria-checked="${Boolean(c.visorDiscreto)}" class="${c.visorDiscreto ? 'is-sel' : ''}" data-est-visor-tam="P" title="Visor pequeno">P</button><button type="button" role="radio" aria-checked="${!c.visorDiscreto}" class="${!c.visorDiscreto ? 'is-sel' : ''}" data-est-visor-tam="G" title="Visor grande">G</button></span>`
                 : ''
@@ -569,6 +587,9 @@ function renderFinal(): string {
   const ritmo = ESTILOS_INFO[p.fita.estilo]?.nome ?? '';
   const estilo = ERAS_ESTILO[p.fita.filtro]?.curto ?? '';
   const podeEnviar = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  // No celular, postar é o que a pessoa quer fazer: vira o botão principal (com a versão em pé, se houver)
+  const compartilharPrimeiro = podeEnviar && ehCelular;
+  const versaoPostar: '16:9' | '9:16' = compartilharPrimeiro && temCel ? '9:16' : versaoFinal;
   const baixar = (f: '16:9' | '9:16', destaque: boolean) => `
     <a class="${destaque ? 'est-btn-claro' : 'est-btn-contorno'} est-baixar" href="${f === '9:16' ? p.mp4CelularUrl : p.mp4TvUrl}" download="${slug}${f === '9:16' ? '-celular' : '-tv'}.mp4" data-baixar-mp4>
       ${f === '9:16' ? ICONES_EST.celularP : ICONES_EST.tvP} Baixar ${temTv && temCel ? (f === '9:16' ? 'celular' : 'TV') : 'vídeo'}
@@ -620,11 +641,17 @@ function renderFinal(): string {
       </div>
 
       <div class="est-final-acoes">
-        <p class="est-final-aviso">Sua fita está gravada. Baixe ou envie direto para o WhatsApp e o Instagram.</p>
+        <p class="est-final-aviso">Sua fita está gravada. ${compartilharPrimeiro ? 'Poste direto nos Stories ou mande no WhatsApp.' : 'Baixe ou envie direto para o WhatsApp e o Instagram.'}</p>
+        ${
+          compartilharPrimeiro
+            ? `<button type="button" class="est-btn-claro est-postar" id="btn-enviar-mp4">${ICONES_EST.enviar} ${versaoPostar === '9:16' ? 'Postar nos Stories / WhatsApp' : 'Enviar para WhatsApp / Instagram'}</button>`
+            : ''
+        }
         <div class="est-final-baixar ${temTv && temCel ? 'is-dois' : ''}">
-          ${temTv && temCel ? baixar(versaoFinal, true) + baixar(vertical ? '16:9' : '9:16', false) : baixar(versaoFinal, true)}
+          ${temTv && temCel ? baixar(versaoFinal, !compartilharPrimeiro) + baixar(vertical ? '16:9' : '9:16', false) : baixar(versaoFinal, !compartilharPrimeiro)}
         </div>
-        ${podeEnviar ? `<button type="button" class="est-btn-contorno" id="btn-enviar-mp4">${ICONES_EST.enviar} Enviar ${temTv && temCel ? (vertical ? 'versão celular' : 'versão TV') : 'vídeo'}</button>` : ''}
+        ${podeEnviar && !compartilharPrimeiro ? `<button type="button" class="est-btn-contorno" id="btn-enviar-mp4">${ICONES_EST.enviar} Enviar ${temTv && temCel ? (vertical ? 'versão celular' : 'versão TV') : 'vídeo'}</button>` : ''}
+        ${compartilharPrimeiro && versaoPostar === '16:9' && !temCel ? `<p class="est-final-dica">Para os Stories, a versão Celular (em pé) fica melhor: volte ao estúdio e grave em Celular.</p>` : ''}
       </div>
 
       <div class="est-extras">
@@ -826,11 +853,34 @@ function capturarFrameDoVideo(file: File): Promise<string | null> {
     video.preload = 'auto';
     video.src = url;
 
+    let feito = false;
     const limpar = () => URL.revokeObjectURL(url);
+    const desistir = setTimeout(() => {
+      if (feito) return;
+      feito = true;
+      limpar();
+      resolve(null);
+    }, 5000);
+    const resolver = (r: string | null) => {
+      if (feito) return;
+      feito = true;
+      clearTimeout(desistir);
+      limpar();
+      resolve(r);
+    };
 
     video.onloadeddata = () => {
       video.currentTime = Math.min(0.8, (video.duration || 1) * 0.25);
     };
+    // O Safari do iPhone só carrega a imagem depois de um play (mudo e dentro da página é permitido)
+    if (ehSafari) {
+      video.onloadedmetadata = () => {
+        void video.play().then(() => {
+          video.pause();
+          video.currentTime = Math.min(0.8, (video.duration || 1) * 0.25);
+        }).catch(() => undefined);
+      };
+    }
 
     video.onseeked = () => {
       try {
@@ -840,22 +890,16 @@ function capturarFrameDoVideo(file: File): Promise<string | null> {
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-          limpar();
-          resolve(dataUrl);
+          resolver(canvas.toDataURL('image/jpeg', 0.82));
           return;
         }
       } catch {
-        // fallback
+        // sem miniatura
       }
-      limpar();
-      resolve(null);
+      resolver(null);
     };
 
-    video.onerror = () => {
-      limpar();
-      resolve(null);
-    };
+    video.onerror = () => resolver(null);
   });
 }
 
@@ -881,6 +925,16 @@ async function guardarFitaComVideos(): Promise<void> {
     if (!url) continue;
     try {
       const blob = await (await fetch(url)).blob();
+      if (!p.fita.capa && versao === (p.fita.formato === '9:16' ? '9:16' : '16:9')) {
+        const capa = await capaDoVideo(blob);
+        if (capa) {
+          p.fita.capa = capa;
+          const i = estante.findIndex((f) => f.id === p.fita.id);
+          if (i >= 0) estante[i].capa = capa;
+          salvarEstante(estante);
+          if (tela === 'estante') render();
+        }
+      }
       if (await guardarMp4(p.fita.id, versao, blob)) gravadas.push(versao);
     } catch {
       // sem espaço ou sem permissão: a fita fica na estante só com as informações
@@ -918,9 +972,9 @@ function renderSobre(): string {
       <p class="sobre-destaque">Suas memórias continuam suas. Os vídeos são processados no seu aparelho e não são enviados para nenhum servidor.</p>
       <dl class="sobre-lista">
         <dt>Vídeos</dt>
-        <dd>Até 30 por fita; os vídeos mais longos rendem mais cenas, sem repetir trechos. MP4 e MOV do celular funcionam direto; AVI e formatos antigos de câmera são convertidos antes (demora mais).</dd>
+        <dd>Até 30 por fita; os vídeos mais longos rendem mais cenas, sem repetir trechos. MP4 e MOV do celular funcionam direto; AVI e formatos antigos de câmera são convertidos antes no computador (demora mais).</dd>
         <dt>Música</dt>
-        <dd>MP3, WAV, M4A ou OGG. O clipe dura o mesmo que a música, e os cortes seguem as batidas dela.</dd>
+        <dd>MP3, WAV, M4A ou OGG, ou o som de um vídeo seu (de um show que você filmou, por exemplo). O clipe dura o mesmo que a música, e os cortes seguem as batidas dela.</dd>
         <dt>Duração</dt>
         <dd>Até 3 minutos. Em músicas maiores, o clipe termina numa batida forte perto de 3:00, com fade no final.</dd>
         <dt>Arquivo final</dt>
@@ -928,7 +982,12 @@ function renderSobre(): string {
         <dt>Funciona offline</dt>
         <dd>Depois da primeira visita, dá para instalar como app e usar sem internet.</dd>
       </dl>
-      <p class="sobre-rodape">Rebobina · versão 1.0</p>
+      <div class="sobre-autor">
+        <span class="sobre-autor-icone" aria-hidden="true">${ICONES_EST.fitaP}</span>
+        <p>Feito por <strong>Vinícius Costa</strong>, em Fortaleza, com saudade das fitas de 96. O Rebobina ainda está em teste: se algo der errado, me conta.</p>
+      </div>
+      <a class="sobre-link" href="https://github.com/cvviniciuscosta-coder/rebobina-app" target="_blank" rel="noopener">Ver o código no GitHub ↗</a>
+      <p class="sobre-rodape">Rebobina · versão 1.1 · em teste</p>
     </dialog>
   `;
 }
@@ -978,10 +1037,24 @@ function render() {
               : renderPrevia()
         }
       </main>
+      ${
+        tela === 'estante' || tela === 'nova-fita'
+          ? `<footer class="rodape">
+               <div class="vhs-stripes rodape-listras" aria-hidden="true"><span></span><span></span><span></span></div>
+               <p>Feito por Vinícius Costa em Fortaleza · <button type="button" class="rodape-sobre" id="btn-rodape-sobre">sobre o Rebobina</button></p>
+             </footer>`
+          : ''
+      }
     </div>
   `;
 
   bindEvents();
+}
+
+/** Recado curto para quem abre no iPhone, onde o app ainda está em teste. */
+function avisoIPhone(): string {
+  if (!ehIOS) return '';
+  return `<p class="aviso-beta"><strong>No iPhone o Rebobina ainda está em teste.</strong> Ao escolher os vídeos, marque os que quiser e toque em <strong>Adicionar</strong>, no canto de cima. Prefira poucos vídeos curtos e, se algo der errado, toque em “Copiar detalhes” e me mande.</p>`;
 }
 
 function renderEstante(): string {
@@ -1003,9 +1076,16 @@ function renderEstante(): string {
   if (estante.length === 0) {
     return `
       <section class="ent">
-        <p class="shelf-slogan">Suas memórias merecem um clipe.</p>
-        <h1 class="ent-titulo">Sua estante ainda está vazia</h1>
-        <p class="ent-sub">Junte aqueles vídeos soltos do celular ou da câmera antiga, escolha uma trilha e grave sua primeira fita.</p>
+        <div class="home-tv" aria-label="Exemplo de fita gravada no Rebobina">
+          <div class="home-tv-tela">
+            <video src="/demo.mp4" poster="/demo-capa.jpg" autoplay muted loop playsinline preload="auto" aria-hidden="true"></video>
+          </div>
+          <div class="home-tv-base"><span>REBOBINA</span><i aria-hidden="true"></i></div>
+        </div>
+        <p class="shelf-slogan">Rebobine o que você viveu.</p>
+        <h1 class="ent-titulo">Seus vídeos soltos viram uma fita</h1>
+        <p class="ent-sub">Junte os vídeos do celular ou da câmera antiga e uma música. O Rebobina corta no ritmo e devolve tudo com cara de VHS dos anos 90.</p>
+        ${avisoIPhone()}
         ${cartaoNova}
         ${botaoExemplo}
         <p class="ent-privacidade shelf-privacidade">Seus vídeos não saem do seu aparelho.</p>
@@ -1033,7 +1113,12 @@ function renderEstante(): string {
               ? fita.nomesArquivos.join(' · ')
               : `${fita.quantidadeClipes} vídeo(s)`;
             return `
-          <li class="shelf-fita" style="--cor-etiqueta: ${fita.corEtiqueta}">
+          <li class="shelf-fita ${fita.capa ? 'tem-capa' : ''}" style="--cor-etiqueta: ${fita.corEtiqueta}">
+            ${
+              fita.capa
+                ? `<button type="button" class="shelf-capa ${fita.formato === '9:16' ? 'is-em-pe' : ''}" ${fita.gravadas?.length ? `data-assistir-fita="${fita.id}" data-versao="${fita.gravadas[0]}"` : 'tabindex="-1"'} aria-label="Assistir ${escapeHtml(fita.titulo)}"><img src="${fita.capa}" alt="" /><span class="shelf-capa-play" aria-hidden="true">${ICONES_EST.play}</span></button>`
+                : ''
+            }
             <div class="shelf-etiqueta">
               <div class="shelf-faixas" aria-hidden="true"><span></span><span></span><span></span></div>
               <div class="shelf-etiqueta-corpo">
@@ -1114,6 +1199,7 @@ function renderNovaFita(): string {
     <section class="ent">
       <h1 class="ent-titulo">Gravar uma fita nova</h1>
       <p class="ent-sub">Junte os vídeos e uma música. O resto a gente monta, e você ajusta depois, assistindo.</p>
+      ${avisoIPhone()}
 
       <div class="ent-passo ent-nome">
         <div class="ent-linha">
@@ -1129,7 +1215,7 @@ function renderNovaFita(): string {
       </div>
 
       <label class="ent-passo ent-videos ${qtd ? 'is-ok' : ''}">
-        <input type="file" id="input-videos" accept=".mp4,.mov,.m4v,.avi,.webm,.mkv,.3gp,.mts,.m2ts,.wmv,.mpg,.mpeg" multiple />
+        <input type="file" id="input-videos" accept="${ehCelular ? 'video/*,' : ''}.mp4,.mov,.m4v,.avi,.webm,.mkv,.3gp,.mts,.m2ts,.wmv,.mpg,.mpeg" multiple />
         <span class="ent-icone is-destaque">${ICONES_EST.fita}</span>
         <span class="ent-texto">
           <span class="ent-num">PASSO 1</span>
@@ -1153,13 +1239,13 @@ function renderNovaFita(): string {
                 ? `Trilha da Rebobina: ${escapeHtml(nomeTrilha)}`
                 : temMusica
                   ? `♪ ${escapeHtml(rascunho.musica!.name)}`
-                  : 'MP3, WAV ou M4A · ou use uma trilha nossa'
+                  : 'MP3, WAV, M4A ou o som de um vídeo · ou use uma trilha nossa'
             }</span>
           </span>
         </div>
         <div class="ent-botoes">
           <label class="ent-btn ${!usaTrilha && temMusica ? 'is-ativo' : ''}" data-modo-audio="arquivo">
-            <input type="file" id="input-musica" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,.opus,audio/*" />
+            <input type="file" id="input-musica" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,.opus,audio/*,.mp4,.mov,.m4v,video/mp4,video/quicktime" />
             Minha música
           </label>
           <button type="button" class="ent-btn ${usaTrilha ? 'is-ativo' : ''}" data-modo-audio="mixtape">Trilha da Rebobina</button>
@@ -1191,7 +1277,7 @@ function renderPrevia(): string {
       <div class="section-header" style="margin-bottom: 0; flex-wrap: wrap; gap: 10px;">
         <div>
           <h1 class="est-nome est-nome-fixo">${escapeHtml(fita.titulo)}</h1>
-          <div class="est-meta">GRAVANDO · ${escapeHtml((ESTILOS_INFO[fita.estilo]?.nome ?? fita.estilo).toUpperCase())} · ${escapeHtml(filtroNome.toUpperCase())} · ${escapeHtml(labelFormato(fita.formato))}</div>
+          <div class="est-meta">${processando ? 'MONTANDO' : 'GRAVANDO'} · ${escapeHtml((ESTILOS_INFO[fita.estilo]?.nome ?? fita.estilo).toUpperCase())} · ${escapeHtml(filtroNome.toUpperCase())} · ${escapeHtml(labelFormato(fita.formato))}</div>
         </div>
       </div>
         <div class="vhs-progress-card">
@@ -1206,9 +1292,10 @@ function renderPrevia(): string {
           <div class="render-progress-track">
             <div class="render-progress-fill" id="render-progress-fill" style="width: ${progressoPct}%"></div>
           </div>
+          <p class="render-eta"><span id="render-eta">${escapeHtml(textoTempoRestante())}</span>${ehCelular ? ' · deixe esta tela aberta e o celular desbloqueado' : ''}</p>
           <div class="render-cancelar">
-            <button type="button" class="est-btn-contorno render-parar" id="btn-cancelar-gravacao"><span class="render-parar-icone" aria-hidden="true"></span>Parar gravação</button>
-            <span>Você volta ao estúdio com tudo como estava.</span>
+            <button type="button" class="est-btn-contorno render-parar" id="btn-cancelar-gravacao"><span class="render-parar-icone" aria-hidden="true"></span>${processando ? 'Parar e voltar' : 'Parar gravação'}</button>
+            <span>${processando ? 'Você volta para escolher os vídeos e a música.' : 'Você volta ao estúdio com tudo como estava.'}</span>
           </div>
           <div class="vcr-display-box">
             <div class="vcr-display-header">
@@ -1253,6 +1340,7 @@ function limparRecursosPreviaAtual() {
 function bindEvents() {
   const dialogSobre = document.getElementById('dialog-sobre') as HTMLDialogElement | null;
   document.getElementById('btn-sobre')?.addEventListener('click', () => dialogSobre?.showModal());
+  document.getElementById('btn-rodape-sobre')?.addEventListener('click', () => dialogSobre?.showModal());
   document.getElementById('btn-fechar-sobre')?.addEventListener('click', () => dialogSobre?.close());
   dialogSobre?.addEventListener('click', (e) => {
     if (e.target === dialogSobre) dialogSobre.close();
@@ -1465,6 +1553,8 @@ function bindEvents() {
 
   document.getElementById('input-videos')?.addEventListener('change', async (e) => {
     const escolhidos = Array.from((e.target as HTMLInputElement).files ?? []);
+    // Cancelou a janela de escolha: mantém o que já estava escolhido
+    if (escolhidos.length === 0) return;
     const unicos: File[] = [];
     const vistos = new Set<string>();
 
@@ -1477,13 +1567,14 @@ function bindEvents() {
     }
 
     rascunho.videos = unicos.slice(0, LIMITE_VIDEOS);
-    if (rascunho.videos[0]) {
-      thumbVideoDataUrl = await capturarFrameDoVideo(rascunho.videos[0]);
-    } else {
-      thumbVideoDataUrl = null;
-    }
+    // A tela atualiza na hora; a miniatura vem depois, sem travar nada
+    thumbVideoDataUrl = null;
     render();
-    void gerarMiniaturasEstilos();
+    const primeiro = rascunho.videos[0];
+    if (primeiro) {
+      thumbVideoDataUrl = await capturarFrameDoVideo(primeiro);
+      if (rascunho.videos[0] === primeiro) void gerarMiniaturasEstilos();
+    }
   });
 
   document.querySelectorAll<HTMLButtonElement>('button[data-modo-audio]').forEach((btn) => {
@@ -1514,6 +1605,10 @@ function bindEvents() {
       return;
     }
 
+    let etapa = 'começando';
+    avisosDaMontagem = [];
+    montagemCancelada = false;
+    iniciarRelogio();
     try {
       processando = true;
       render();
@@ -1587,10 +1682,22 @@ function bindEvents() {
 
       // Vídeos que este navegador não mostra (HEVC do iPhone no Chrome/Windows, AVI...)
       // são convertidos antes, senão a TV fica preta e só toca o som.
+      etapa = 'lendo a música';
       const analiseMusica = analisarMusica(arquivoMusica);
+      etapa = 'conferindo os vídeos';
+      const deixados: string[] = [];
       for (let i = 0; i < arquivosVideo.length; i++) {
         if (await navegadorMostraVideo(videoUrls[i])) continue;
         const nome = arquivosVideo[i].name;
+        if (ehIOS) {
+          // Converter vídeo no iPhone estoura a memória: melhor seguir sem ele
+          deixados.push(nome);
+          URL.revokeObjectURL(videoUrls[i]);
+          arquivosVideo.splice(i, 1);
+          videoUrls.splice(i, 1);
+          i--;
+          continue;
+        }
         const msg = (f: number) =>
           `Convertendo ${nome} para o navegador mostrar (${Math.round(f * 100)}%)...`;
         atualizarUiProgresso(30, msg(0));
@@ -1603,6 +1710,15 @@ function bindEvents() {
         if (i === 0) thumbVideoDataUrl = await capturarFrameDoVideo(convertido);
       }
 
+      if (arquivosVideo.length === 0) {
+        throw new ErroAmigavel(
+          'Não consegui abrir esses vídeos',
+          'Este navegador não conseguiu mostrar nenhum dos vídeos escolhidos. Tente outros vídeos, ou abra o Rebobina num computador.'
+        );
+      }
+      if (deixados.length) avisosDaMontagem.push(`${deixados.length} vídeo(s) ficaram de fora porque este aparelho não conseguiu abrir: ${deixados.join(', ')}.`);
+      if (montagemCancelada) return;
+      etapa = 'lendo a duração dos vídeos';
       const [clipesMetadata, analise] = await Promise.all([
         lerDuracaoVideos(arquivosVideo, videoUrls),
         analiseMusica,
@@ -1611,14 +1727,17 @@ function bindEvents() {
       const p = previaAtual!;
 
       // Assiste os vídeos em miniatura para escolher os melhores momentos
+      etapa = 'escolhendo os melhores momentos';
       for (let i = 0; i < clipesMetadata.length; i++) {
         atualizarUiProgresso(
           82 + Math.round((i / clipesMetadata.length) * 12),
           `Assistindo seus vídeos para escolher os melhores momentos (${i + 1} de ${clipesMetadata.length})...`
         );
+        if (montagemCancelada) return;
         clipesMetadata[i].takes = await analisarTakes(arquivosVideo[i], clipesMetadata[i].duracao);
       }
 
+      if (montagemCancelada) return;
       const quando = await dataReal;
       if (quando && p.fita.carimbo && p.fita.carimbo.dataLugarTexto === dataLugarRetroPadrao()) {
         p.fita.carimbo.dataLugarTexto = formatarDataFita(quando);
@@ -1648,12 +1767,23 @@ function bindEvents() {
         render();
       }
     } catch (erro) {
+      if (montagemCancelada) return;
       console.error(erro);
       processando = false;
       pararRotacaoCuriosidades();
       radioVhs97.parar();
+      // Volta para a tela de escolher os vídeos, com tudo que já estava selecionado
+      previaAtual = null;
+      tela = 'nova-fita';
       render();
-      alert('Não foi possível preparar o áudio ou os vídeos.');
+      if (erro instanceof ErroAmigavel) mostrarErro(erro.titulo, erro.message, erro, etapa);
+      else
+        mostrarErro(
+          'Não consegui montar a fita',
+          'Algo deu errado ao preparar a música ou os vídeos. Tente com menos vídeos ou vídeos mais curtos. Se continuar, copie os detalhes e me mande.',
+          erro,
+          etapa
+        );
     }
   });
 
@@ -1704,10 +1834,36 @@ function bindEvents() {
   }
 }
 
+/** Relógio da etapa atual (montar ou gravar), para estimar quanto falta. */
+let relogio: { t0: number; pct0: number; estimativa: number | null } | null = null;
+
+function iniciarRelogio() {
+  relogio = { t0: performance.now(), pct0: 0, estimativa: null };
+}
+
+function textoTempoRestante(): string {
+  const r = relogio?.estimativa;
+  if (r == null) return 'Calculando quanto tempo falta...';
+  if (r < 50) return 'Falta menos de 1 minuto';
+  const min = Math.round(r / 60);
+  return min <= 1 ? 'Falta cerca de 1 minuto' : `Faltam cerca de ${min} minutos`;
+}
+
 function atualizarUiProgresso(pct: number, msg: string) {
   if (!previaAtual) return;
   previaAtual.progressoPct = pct;
   previaAtual.statusRender = msg;
+  // Estimativa pela velocidade real deste aparelho (suavizada para não pular)
+  if (relogio) {
+    const passou = (performance.now() - relogio.t0) / 1000;
+    const andou = pct - relogio.pct0;
+    if (passou > 5 && andou >= 4 && pct < 100) {
+      const falta = ((100 - pct) * passou) / andou;
+      relogio.estimativa = relogio.estimativa == null ? falta : relogio.estimativa * 0.8 + falta * 0.2;
+    }
+    const eta = document.getElementById('render-eta');
+    if (eta) eta.textContent = textoTempoRestante();
+  }
 
   const txt = document.getElementById('render-status-text');
   const pctEl = document.getElementById('render-pct-text');
@@ -1725,12 +1881,26 @@ function atualizarUiProgresso(pct: number, msg: string) {
   }
 }
 
+/** A montagem em curso foi cancelada pela pessoa (ela verifica isso entre as etapas). */
+let montagemCancelada = false;
+
 /** Cada gravação tem um número; cancelar troca o número e a gravação em curso é descartada. */
 let gravacaoAtual = 0;
 class GravacaoCancelada extends Error {}
 
 function cancelarGravacao() {
   if (!previaAtual) return;
+  if (processando) {
+    // Ainda montando: volta para escolher vídeos e música, com tudo selecionado
+    montagemCancelada = true;
+    processando = false;
+    pararRotacaoCuriosidades();
+    radioVhs97.parar();
+    previaAtual = null;
+    tela = 'nova-fita';
+    render();
+    return;
+  }
   gravacaoAtual += 1;
   pararRotacaoCuriosidades();
   radioVhs97.parar();
@@ -1750,6 +1920,7 @@ async function iniciarRenderizacaoMp4() {
   previaAtual.progressoPct = 5;
   previaAtual.statusRender = 'Aquecendo cabeçote de gravação...';
   gravacaoAtual += 1;
+  iniciarRelogio();
   const minhaGravacao = gravacaoAtual;
   const cancelada = () => minhaGravacao !== gravacaoAtual;
   render();
@@ -1784,8 +1955,15 @@ async function iniciarRenderizacaoMp4() {
         gravouRapido = true;
       } catch (erroRapido) {
         if (cancelada() || erroRapido instanceof GravacaoCancelada) return;
+        // No celular, o modo compatível (FFmpeg) é pesado demais: melhor mostrar o erro
+        if (ehCelular) throw erroRapido;
         console.warn('[Rebobina] Gravação rápida falhou, usando o modo compatível.', erroRapido);
       }
+    } else if (ehIOS) {
+      throw new ErroAmigavel(
+        'Atualize o iPhone para gravar',
+        'Este iPhone ainda não tem o gravador de vídeo que o Rebobina usa (chegou no iOS 16.4). Atualize o iOS ou grave a fita num computador.'
+      );
     }
 
     if (!gravouRapido) {
@@ -1861,8 +2039,56 @@ async function iniciarRenderizacaoMp4() {
       previaAtual.progressoPct = 0;
     }
     render();
-    alert('Não foi possível gravar o arquivo da fita. Veja o Console (F12) para detalhes.');
+    if (erro instanceof ErroAmigavel) {
+      mostrarErro(erro.titulo, erro.message, erro, 'gravando a fita');
+      return;
+    }
+    mostrarErro(
+      'Não consegui gravar a fita',
+      'A gravação parou no meio. Tente gravar só a versão TV ou só a Celular, ou escolha um trecho menor da música. Se continuar, copie os detalhes e me mande.',
+      erro,
+      'gravando a fita'
+    );
   }
+}
+
+/**
+ * Mostra um erro em português, com os detalhes técnicos escondidos
+ * e um botão para copiar e mandar para quem criou o app.
+ */
+function mostrarErro(titulo: string, texto: string, erro?: unknown, etapa = '') {
+  const tecnico = [
+    `Etapa: ${etapa || '-'}`,
+    `Erro: ${erro instanceof Error ? `${erro.name}: ${erro.message}` : String(erro ?? '-')}`,
+    `Aparelho: ${descreverAparelho()}`,
+    `Rebobina 1.1 · ${new Date().toISOString()}`,
+  ].join('\n');
+  document.getElementById('folha-erro')?.remove();
+  const folha = document.createElement('dialog');
+  folha.id = 'folha-erro';
+  folha.className = 'est-folha est-folha-pequena';
+  folha.innerHTML = `
+    <h2>${escapeHtml(titulo)}</h2>
+    <p>${escapeHtml(texto)}</p>
+    <details class="erro-detalhes"><summary>Detalhes técnicos</summary><pre>${escapeHtml(tecnico)}</pre></details>
+    <div class="est-folha-botoes">
+      <button type="button" class="est-btn-claro erro-copiar">Copiar detalhes</button>
+      <button type="button" class="est-link erro-fechar">Fechar</button>
+    </div>`;
+  document.body.appendChild(folha);
+  const copiar = folha.querySelector<HTMLButtonElement>('.erro-copiar')!;
+  copiar.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(tecnico);
+      copiar.textContent = 'Copiado!';
+    } catch {
+      (folha.querySelector('details') as HTMLDetailsElement).open = true;
+      copiar.textContent = 'Selecione e copie o texto acima';
+    }
+  };
+  folha.querySelector<HTMLButtonElement>('.erro-fechar')!.onclick = () => folha.close();
+  folha.addEventListener('close', () => folha.remove());
+  folha.showModal();
 }
 
 /** Testa se o navegador consegue mostrar a imagem do vídeo (não só tocar o som). */
@@ -1881,6 +2107,9 @@ function navegadorMostraVideo(url: string): Promise<boolean> {
       resolve(ok);
     };
     v.onloadeddata = () => fim(v.videoWidth > 0 && v.videoHeight > 0);
+    // No Safari (e em todo navegador do iPhone) o vídeo só carrega dados quando a pessoa dá play,
+    // então ter as dimensões já basta: ele mostra HEVC, HDR e MOV nativamente.
+    if (ehSafari) v.onloadedmetadata = () => v.videoWidth > 0 && fim(true);
     v.onerror = () => fim(false);
     // Sem imagem em 6 s: trata como não suportado (sem metadados de vídeo é sinal claro)
     setTimeout(() => fim(v.videoWidth > 0 && v.readyState >= 2), 6000);
@@ -1905,6 +2134,8 @@ async function lerDuracaoVideos(files: File[], urls: string[]): Promise<ClipeEnt
             });
           };
           tempVideo.onerror = () => resolve({ indice, nome: file.name, duracao: 6 });
+          // Nunca fica esperando para sempre
+          setTimeout(() => resolve({ indice, nome: file.name, duracao: 6 }), 10000);
         })
     )
   );
@@ -2048,13 +2279,27 @@ function iniciarTelaFinal() {
     })
   );
 
-  document.getElementById('btn-enviar-mp4')?.addEventListener('click', async () => {
-    const url = versaoFinal === '9:16' ? p.mp4CelularUrl : p.mp4TvUrl;
+  // Prepara os arquivos antes do toque: o Safari só abre o menu de compartilhar
+  // logo depois do toque, sem nenhuma espera no meio.
+  const arquivosProntos: Partial<Record<'16:9' | '9:16', File>> = {};
+  const nomeArquivo = `${(p.fita.titulo || 'minha fita').replace(/[^\p{L}\p{N} ]+/gu, '').trim() || 'fita'}.mp4`;
+  (['16:9', '9:16'] as const).forEach(async (f) => {
+    const url = f === '9:16' ? p.mp4CelularUrl : p.mp4TvUrl;
     if (!url) return;
     try {
-      const blob = await (await fetch(url)).blob();
-      const nome = `${(p.fita.titulo || 'minha fita').replace(/[^\p{L}\p{N} ]+/gu, '').trim() || 'fita'}.mp4`;
-      const arquivo = new File([blob], nome, { type: 'video/mp4' });
+      arquivosProntos[f] = new File([await (await fetch(url)).blob()], nomeArquivo, { type: 'video/mp4' });
+    } catch {
+      /* tenta de novo no toque */
+    }
+  });
+  document.getElementById('btn-enviar-mp4')?.addEventListener('click', async () => {
+    const temCelular = Boolean(p.mp4CelularUrl);
+    const versao: '16:9' | '9:16' = ehCelular && temCelular ? '9:16' : versaoFinal;
+    const url = versao === '9:16' ? p.mp4CelularUrl : p.mp4TvUrl;
+    if (!url) return;
+    try {
+      const arquivo =
+        arquivosProntos[versao] ?? new File([await (await fetch(url)).blob()], nomeArquivo, { type: 'video/mp4' });
       if (navigator.canShare && !navigator.canShare({ files: [arquivo] })) {
         alert('Este navegador não deixa enviar vídeos direto. Use o botão Baixar e envie pela galeria.');
         return;
@@ -2155,7 +2400,7 @@ function iniciarEstudio() {
     const c = p.fita.carimbo;
     const status = tocando ? c?.statusTexto || 'PLAY' : t >= dur - 0.05 ? 'STOP' : 'PAUSE';
     const quadro = Math.floor(t * 30);
-    const assinatura = `${W}|${quadro}|${status}|${p.fita.titulo}|${c?.ativo}|${c?.visorDiscreto}|${c?.mostrarAbertura}|${c?.dataLugarTexto}|${c?.modoFita}|${c?.janela}|${c?.janela43}`;
+    const assinatura = `${W}|${quadro}|${status}|${p.fita.titulo}|${c?.ativo}|${c?.visorDiscreto}|${c?.mostrarAbertura}|${c?.dataLugarTexto}|${c?.modoFita}|${c?.janela}|${c?.janela43}|${c?.assinatura}|${t > dur - 3.4 ? 'fim' : ''}`;
     if (assinatura === assinaturaOsd) return;
     assinaturaOsd = assinatura;
     if (cv.width !== W || cv.height !== H) {
@@ -2166,7 +2411,7 @@ function iniciarEstudio() {
     g.clearRect(0, 0, W, H);
     // Parado no começo, a abertura fica na tela para você ver como vai ficar
     const tOsd = !tocando && t < 0.05 ? 0.5 : t;
-    desenharCarimbo(g, W, H, vertical ? '9:16' : '16:9', tOsd, quadro, p.fita.titulo, c ? { ...c, statusTexto: status } : c);
+    desenharCarimbo(g, W, H, vertical ? '9:16' : '16:9', tOsd, quadro, p.fita.titulo, c ? { ...c, statusTexto: status } : c, dur);
   };
 
   // ---- Loop de tela: desenha a TV e atualiza visor, barra e som
@@ -2313,8 +2558,8 @@ function iniciarEstudio() {
     };
     document.querySelectorAll<HTMLButtonElement>('[data-est-rapido]').forEach((b) =>
       b.addEventListener('click', () => {
-        const k = b.dataset.estRapido as 'ativo' | 'mostrarAbertura' | 'fadeInicioFim';
-        c[k] = !c[k];
+        const k = b.dataset.estRapido as 'ativo' | 'mostrarAbertura' | 'fadeInicioFim' | 'assinatura';
+        c[k] = k === 'assinatura' ? c.assinatura === false : !c[k];
         redesenhar();
       })
     );
@@ -2447,7 +2692,7 @@ function iniciarEstudio() {
       irPara(0);
     } catch (erro) {
       console.error(erro);
-      alert('Não consegui ler essa música. Tente um MP3, WAV ou M4A.');
+      mostrarErro('Não consegui ler essa música', 'Tente um MP3, WAV ou M4A, ou um vídeo mais curto (até uns 5 minutos).', erro, 'trocando a música');
     }
     pa.analisandoMusica = false;
     atualizarMeta();

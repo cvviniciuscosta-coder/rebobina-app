@@ -38,7 +38,7 @@ Tudo acontece **dentro do navegador**: os vídeos nunca saem do aparelho.
 | **1. Gravar uma fita nova** | Dê um nome, escolha os vídeos (do celular, da Handycam ou da Cyber-shot) e uma música, ou use uma das trilhas chillwave da própria Rebobina. Sem vídeos à mão? O botão **Ver com vídeos de exemplo** monta uma fita de demonstração. |
 | **2. O app monta sozinho** | Ele ouve a música e encontra o andamento (BPM), assiste aos vídeos para escolher os melhores trechos (evitando os escuros, tremidos e fora de foco), lê a data em que cada vídeo foi gravado e o nome da música, e distribui as cenas sem repetir trechos. |
 | **3. Estúdio** | A prévia roda numa TV, já com o efeito final. Em três passos você ajusta o **Estilo**, o **Ritmo** dos cortes e a **Trilha**, e liga ou desliga o visor do videocassete, o título e o fade. |
-| **4. Gravar e guardar** | A fita é gravada em MP4 para TV (16:9), para celular (9:16) ou nos dois formatos. Dá para baixar, enviar direto para o WhatsApp e o Instagram, ou guardar na estante para assistir de novo. |
+| **4. Gravar e guardar** | A fita é gravada em MP4 para TV (16:9), para celular (9:16) ou nos dois formatos, com o tempo que falta sempre à vista. No celular, o botão principal já abre o compartilhar para os Stories e o WhatsApp. Cada fita guardada ganha uma capinha na estante. |
 
 <p align="center">
   <img src="docs/celular-inicio.jpg" alt="Tela inicial no celular" width="200" />
@@ -56,7 +56,8 @@ Tudo acontece **dentro do navegador**: os vídeos nunca saem do aparelho.
 - **Desgaste**: SP (limpinha), LP ou EP (gravada mil vezes).
 - **Ritmo**: Contemplativo, Passeio e Verão (cortes soltos, como nos clipes de referência), ou No compasso e Agitado (cortes na batida).
 - **Visor do videocassete**: SP/PLAY e contador com letra de pixel própria, em tamanho grande ou pequeno, mais título e data na abertura.
-- **Trilha**: música inteira, 1 minuto ou 30 segundos (o app escolhe a parte mais forte e termina na batida).
+- **Trilha**: música inteira, 1 minuto ou 30 segundos (o app escolhe a parte mais forte e termina na batida). Também dá para usar o som de um vídeo seu como trilha.
+- **Assinatura**: o logo do Rebobina como marca d'água nos últimos segundos, opcional.
 
 <p align="center">
   <img src="docs/ritmo.jpg" alt="Passo Ritmo: estilos de corte com a média de duração das cenas" width="880" />
@@ -106,7 +107,7 @@ npm run dev      # abre em http://localhost:5173
 npm run build    # gera a versão de produção em dist/
 ```
 
-Funciona melhor no Chrome e no Edge, que têm a gravação rápida por WebCodecs.
+Funciona melhor no Chrome e no Edge, que têm a gravação rápida por WebCodecs. No iPhone (Safari) o app está em teste: vídeos em HEVC/HDR são lidos pelo player do próprio Safari quando o WebCodecs não aceita o formato.
 
 ## Privacidade
 

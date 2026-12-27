@@ -43,6 +43,8 @@ export interface CarimboCamera {
   queima?: boolean;
   /** Visor pequeno no canto, como câmera de verdade. */
   visorDiscreto?: boolean;
+  /** "Gravado no Rebobina" nos últimos segundos (ligado se não for false). */
+  assinatura?: boolean;
 }
 
 export type BanhoCor = 'roxo' | 'magenta' | 'verde' | 'ambar' | 'mudando';
@@ -66,6 +68,8 @@ export interface FitaProjeto {
   nomeMusica: string;
   nomesArquivos?: string[];
   corEtiqueta: string;
+  /** Quadro do vídeo gravado (JPEG pequeno em data URL), para a capinha na estante. */
+  capa?: string;
   /** Versões do MP4 guardadas no aparelho (armazenamento interno do navegador). */
   gravadas?: ('16:9' | '9:16')[];
 }

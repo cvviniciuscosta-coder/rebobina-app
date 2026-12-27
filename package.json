@@ -17,6 +17,7 @@
     "@fontsource/caveat": "^5.3.1",
     "@fontsource/plus-jakarta-sans": "^5.3.1",
     "@fontsource/vt323": "^5.3.1",
+    "@mediabunny/aac-encoder": "^1.66.8",
     "mediabunny": "^1.66.8"
   },
   "devDependencies": {

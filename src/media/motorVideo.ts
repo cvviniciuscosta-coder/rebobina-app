@@ -52,6 +52,31 @@ function formatarTimecode(seg: number): string {
   ].join(':');
 }
 
+let imagemLogo: HTMLImageElement | null = null;
+let promessaLogo: Promise<void> | null = null;
+
+/** Carrega o logo da assinatura (uma vez). Chame antes de gravar para ele já estar pronto. */
+export function carregarLogoAssinatura(): Promise<void> {
+  if (promessaLogo) return promessaLogo;
+  promessaLogo = new Promise<void>((resolve) => {
+    if (typeof Image === 'undefined') return resolve();
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      imagemLogo = img;
+      resolve();
+    };
+    img.onerror = () => resolve();
+    img.src = '/assinatura.png';
+  });
+  return promessaLogo;
+}
+
+function logoAssinatura(): HTMLImageElement | null {
+  if (!imagemLogo) void carregarLogoAssinatura();
+  return imagemLogo;
+}
+
 /** Desenha o visor do videocassete (PLAY, SP, contador) e a abertura com título e data. */
 export function desenharCarimbo(
   ctx: CanvasRenderingContext2D,
@@ -61,7 +86,8 @@ export function desenharCarimbo(
   t: number,
   frame: number,
   titulo: string,
-  carimbo?: CarimboCamera
+  carimbo?: CarimboCamera,
+  duracaoTotal = 0
 ) {
   // Tremidinha de fita: o visor balança um pixel de vez em quando
   const jitterX = Math.sin(frame * 1.9) * 0.6 + (frame % 7 === 0 ? 0.8 : 0);
@@ -94,6 +120,30 @@ export function desenharCarimbo(
     desenharTextoVcr(ctx, modo, direita + jitterX, my + a / 2 + jitterY, a, 'right', 0.9);
     desenharTextoVcr(ctx, status, direita + jitterX, my + a * 1.95 + jitterY, a, 'right', 0.9);
     desenharTextoVcr(ctx, tc, mx + jitterX, baixo - a / 2 + jitterY, a * 0.82, 'left', 0.88);
+  }
+
+  // Assinatura no fim: "gravado no" + o logo como marca d'água + o endereço do app
+  if (carimbo && carimbo.assinatura !== false && duracaoTotal > 6 && t > duracaoTotal - 3.2) {
+    const alpha = Math.min(1, (t - (duracaoTotal - 3.2)) / 0.5);
+    const a = Math.round(lado * 0.034);
+    const cx = rx + rw / 2 + jitterX;
+    const cy = ry + rh / 2 + jitterY;
+    const larguraLogo = Math.min(rw * 0.46, lado * 0.62);
+    const logo = logoAssinatura();
+    if (logo) {
+      const alturaLogo = (larguraLogo * logo.naturalHeight) / logo.naturalWidth;
+      desenharTextoVcr(ctx, 'GRAVADO NO', cx, cy - alturaLogo / 2 - a * 1.1, a, 'center', 0.85 * alpha);
+      ctx.save();
+      // "screen": o fundo preto do logo some e só as cores aparecem, como luz projetada
+      ctx.globalCompositeOperation = 'screen';
+      ctx.globalAlpha = 0.9 * alpha;
+      ctx.drawImage(logo, cx - larguraLogo / 2, cy - alturaLogo / 2, larguraLogo, alturaLogo);
+      ctx.restore();
+      desenharTextoVcr(ctx, 'REBOBINA-APP.NETLIFY.APP', cx, cy + alturaLogo / 2 + a * 1.1, Math.round(a * 0.75), 'center', 0.75 * alpha);
+    } else {
+      desenharTextoVcr(ctx, 'GRAVADO NO REBOBINA', cx, cy - a * 0.6, Math.round(a * 1.4), 'center', 0.92 * alpha);
+      desenharTextoVcr(ctx, 'REBOBINA-APP.NETLIFY.APP', cx, cy + a * 1.2, Math.round(a * 0.75), 'center', 0.75 * alpha);
+    }
   }
 
   // Abertura: título grande no meio, como o videocassete escrevendo na tela
@@ -148,6 +198,7 @@ export async function renderizarVideoclipe(params: {
   inicioMusica?: number;
   onProgresso?: (pct: number, msg: string) => void;
 }): Promise<string> {
+  await carregarLogoAssinatura();
   const {
     arquivosVideo,
     arquivoMusica,
@@ -304,7 +355,7 @@ export async function renderizarVideoclipe(params: {
       }
     }
 
-    desenharCarimbo(ctx, largura, altura, formato, t, frame, titulo, carimbo);
+    desenharCarimbo(ctx, largura, altura, formato, t, frame, titulo, carimbo, duracaoTotal);
 
     const blobFrame = await new Promise<Blob>((res) =>
       canvas.toBlob((b) => res(b!), 'image/jpeg', 0.86)

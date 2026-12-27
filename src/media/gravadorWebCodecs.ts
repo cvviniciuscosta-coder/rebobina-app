@@ -20,9 +20,9 @@ import {
   Mp4OutputFormat,
   Output,
   canEncodeVideo,
+  canEncodeAudio,
   getFirstEncodableAudioCodec,
   type InputVideoTrack,
-  type WrappedCanvas,
 } from 'mediabunny';
 import { fetchFile } from '@ffmpeg/util';
 import { type CarimboCamera, type FiltroVisual } from '../domain/fita';
@@ -36,7 +36,7 @@ import {
   indiceSegmentoEm,
 } from '../domain/acabamento';
 import { MotorCor } from './motorCor';
-import { desenharCarimbo, limparArquivoSeguro, obterFFmpeg } from './motorVideo';
+import { carregarLogoAssinatura, desenharCarimbo, limparArquivoSeguro, obterFFmpeg } from './motorVideo';
 
 export type FormatoSaida = '16:9' | '9:16';
 
@@ -60,6 +60,26 @@ export interface ParamsGravacao {
 }
 
 /** Diz se este navegador consegue gravar pelo caminho rápido. */
+let aacRegistrado = false;
+async function garantirAac(canais: number, taxa: number) {
+  if (aacRegistrado) return;
+  const forcar = typeof location !== 'undefined' && location.search.includes('aac-wasm');
+  let nativo = false;
+  try {
+    nativo = !forcar && (await canEncodeAudio('aac', { numberOfChannels: canais, sampleRate: taxa }));
+  } catch {
+    nativo = false;
+  }
+  if (nativo) return;
+  try {
+    const { registerAacEncoder } = await import('@mediabunny/aac-encoder');
+    registerAacEncoder();
+    aacRegistrado = true;
+  } catch (e) {
+    console.warn('[Rebobina] Codificador AAC alternativo indisponível.', e);
+  }
+}
+
 export async function webCodecsDisponivel(): Promise<boolean> {
   if (typeof VideoEncoder === 'undefined' || typeof VideoDecoder === 'undefined') return false;
   try {
@@ -69,14 +89,115 @@ export async function webCodecsDisponivel(): Promise<boolean> {
   }
 }
 
+/** Algo que entrega quadros de um vídeo nos tempos pedidos (WebCodecs ou o player do navegador). */
+interface FonteQuadros {
+  canvasesAtTimestamps(tempos: number[]): AsyncGenerator<{ canvas: HTMLCanvasElement | OffscreenCanvas } | null>;
+}
+
 interface ClipeAberto {
-  input: Input;
-  trilha: InputVideoTrack;
-  sink: CanvasSink;
+  input: Input | null;
+  trilha: InputVideoTrack | null;
+  sink: FonteQuadros;
   duracao: number;
+  /** Lido pelo player de vídeo do navegador (plano B, quando o WebCodecs não decodifica). */
+  porPlayer?: { arquivo: Blob; largura: number; altura: number };
+}
+
+/**
+ * Plano B: abre o vídeo no player do próprio navegador. O Safari do iPhone, por exemplo,
+ * toca HEVC com HDR mesmo quando o decodificador do WebCodecs não aceita esse formato.
+ */
+async function abrirPeloPlayer(fonte: Blob): Promise<ClipeAberto | null> {
+  const url = URL.createObjectURL(fonte);
+  const v = document.createElement('video');
+  v.muted = true;
+  v.playsInline = true;
+  v.preload = 'auto';
+  v.src = url;
+  const ok = await new Promise<boolean>((resolve) => {
+    const t = setTimeout(() => resolve(v.videoWidth > 0), 8000);
+    v.onloadedmetadata = () => {
+      clearTimeout(t);
+      resolve(v.videoWidth > 0);
+    };
+    v.onerror = () => {
+      clearTimeout(t);
+      resolve(false);
+    };
+  });
+  const largura = v.videoWidth;
+  const altura = v.videoHeight;
+  const duracao = Number.isFinite(v.duration) ? v.duration : 0;
+  v.removeAttribute('src');
+  v.load();
+  URL.revokeObjectURL(url);
+  if (!ok || !(duracao > 0)) return null;
+  const clipe: ClipeAberto = {
+    input: null,
+    trilha: null,
+    duracao,
+    porPlayer: { arquivo: fonte, largura, altura },
+    sink: null as unknown as FonteQuadros,
+  };
+  return clipe;
+}
+
+/** Quadros tirados do player: busca cada tempo e copia a imagem para um canvas. */
+function fonteDoPlayer(arquivo: Blob, w: number, h: number): FonteQuadros {
+  return {
+    async *canvasesAtTimestamps(tempos: number[]) {
+      const url = URL.createObjectURL(arquivo);
+      const v = document.createElement('video');
+      v.muted = true;
+      v.playsInline = true;
+      v.preload = 'auto';
+      v.src = url;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d')!;
+      try {
+        await new Promise<void>((resolve) => {
+          v.onloadeddata = () => resolve();
+          v.onerror = () => resolve();
+          // O Safari só carrega a imagem depois de um play
+          void v.play().then(() => v.pause()).catch(() => undefined);
+          setTimeout(resolve, 6000);
+        });
+        let ultimo = -1;
+        for (const t of tempos) {
+          if (Math.abs(t - ultimo) > 0.001) {
+            await new Promise<void>((resolve) => {
+              const pronto = () => {
+                v.removeEventListener('seeked', pronto);
+                resolve();
+              };
+              v.addEventListener('seeked', pronto);
+              v.currentTime = t;
+              setTimeout(pronto, 3000);
+            });
+            ultimo = t;
+            try {
+              ctx.drawImage(v, 0, 0, w, h);
+            } catch {
+              yield null;
+              continue;
+            }
+          }
+          yield { canvas };
+        }
+      } finally {
+        v.removeAttribute('src');
+        v.load();
+        URL.revokeObjectURL(url);
+      }
+    },
+  };
 }
 
 async function abrirClipe(fonte: Blob): Promise<ClipeAberto | null> {
+  // Para testar o plano B: ?forcar-player na URL
+  if (typeof location !== 'undefined' && location.search.includes('forcar-player')) return null;
   try {
     const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(fonte) });
     const trilha = await input.getPrimaryVideoTrack();
@@ -194,7 +315,10 @@ export async function gravarComWebCodecs(
   const clipes: (ClipeAberto | null)[] = [];
   for (let i = 0; i < arquivosVideo.length; i++) {
     let aberto = await abrirClipe(arquivosVideo[i]);
-    if (!aberto) {
+    // Plano B: o player do navegador (leve, funciona no iPhone com HEVC/HDR)
+    if (!aberto) aberto = await abrirPeloPlayer(arquivosVideo[i]);
+    // Plano C, só no computador: converter com o FFmpeg (pesado demais para celular)
+    if (!aberto && !/iP(hone|ad|od)|Android/i.test(navigator.userAgent)) {
       const convertido = await converterLegado(arquivosVideo[i], i, onProgresso);
       aberto = await abrirClipe(convertido);
     }
@@ -205,15 +329,19 @@ export async function gravarComWebCodecs(
   // Decodifica cada clipe já reduzido, no menor tamanho que ainda cobre todos os formatos
   for (const c of clipes) {
     if (!c) continue;
-    const dw = await c.trilha.getDisplayWidth();
-    const dh = await c.trilha.getDisplayHeight();
+    const dw = c.porPlayer ? c.porPlayer.largura : await c.trilha!.getDisplayWidth();
+    const dh = c.porPlayer ? c.porPlayer.altura : await c.trilha!.getDisplayHeight();
     let escala = 0;
     for (const f of formatos) {
       const [w, h] = TAMANHOS[f];
       escala = Math.max(escala, w / dw, h / dh);
     }
     escala = Math.min(1, escala);
-    c.sink = new CanvasSink(c.trilha, {
+    if (c.porPlayer) {
+      c.sink = fonteDoPlayer(c.porPlayer.arquivo, Math.max(2, Math.round(dw * escala)), Math.max(2, Math.round(dh * escala)));
+      continue;
+    }
+    c.sink = new CanvasSink(c.trilha!, {
       width: Math.max(2, Math.round(dw * escala)),
       height: Math.max(2, Math.round(dh * escala)),
       fit: 'fill',
@@ -231,6 +359,10 @@ export async function gravarComWebCodecs(
   );
   // Só AAC direto no navegador. Se não houver, o áudio entra depois pelo FFmpeg
   // (Opus dentro de MP4 não abre bem em todo celular e app de mensagem).
+  // Sem AAC nativo (Safari antigo, Firefox): usa o codificador AAC em WebAssembly do Mediabunny,
+  // carregado só quando precisa. É bem mais leve que passar pelo FFmpeg.
+  await garantirAac(audio.numberOfChannels, audio.sampleRate);
+  await carregarLogoAssinatura();
   const codecAudio = await getFirstEncodableAudioCodec(['aac'], {
     numberOfChannels: audio.numberOfChannels,
     sampleRate: audio.sampleRate,
@@ -280,7 +412,7 @@ export async function gravarComWebCodecs(
     return { t, idx, tr };
   });
 
-  const iteradores = new Map<number, AsyncGenerator<WrappedCanvas | null>>();
+  const iteradores = new Map<number, AsyncGenerator<{ canvas: HTMLCanvasElement | OffscreenCanvas } | null>>();
   const ultimoQuadro = new Map<number, HTMLCanvasElement | OffscreenCanvas>();
   const proximoQuadro = async (i: number) => {
     let it = iteradores.get(i);
@@ -329,7 +461,7 @@ export async function gravarComWebCodecs(
           }
         }
       }
-      desenharCarimbo(s.ctx, s.w, s.h, s.formato, t, f, titulo, carimbo);
+      desenharCarimbo(s.ctx, s.w, s.h, s.formato, t, f, titulo, carimbo, duracaoTotal);
       await s.video.add(t, 1 / FPS);
     }
 
@@ -353,7 +485,7 @@ export async function gravarComWebCodecs(
     urls[s.formato] = URL.createObjectURL(new Blob([buffer as BlobPart], { type: 'video/mp4' }));
     s.motor?.destruir();
   }
-  clipes.forEach((c) => c?.input.dispose?.());
+  clipes.forEach((c) => c?.input?.dispose?.());
   return urls;
 }
 
