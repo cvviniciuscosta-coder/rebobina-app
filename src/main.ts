@@ -113,6 +113,8 @@ function criarRascunhoLimpo() {
 
 let tela: TelaAtiva = 'estante';
 let processando = false;
+/** Montando a fita (analisando música e vídeos) até o estúdio abrir. */
+let montando = false;
 let estante: FitaProjeto[] = carregarEstante();
 let fichaAbertaId: string | null = null;
 let editandoMusicaId: string | null = null;
@@ -337,6 +339,14 @@ function formatarMinSeg(seg: number): string {
 
 /** Abre a fita de demonstração (definida em bindEvents, onde estão as ações da tela). */
 let iniciarExemplo: (btn: HTMLButtonElement | null) => Promise<void> = async () => undefined;
+
+/** Contato de quem criou o app (aparece só como ícone, sem mostrar o endereço). */
+const EMAIL_CONTATO = 'ofantasticomundodemavi@gmail.com';
+
+function linkContato(assunto: string, corpo = ''): string {
+  const q = `subject=${encodeURIComponent(assunto)}${corpo ? `&body=${encodeURIComponent(corpo)}` : ''}`;
+  return `mailto:${EMAIL_CONTATO}?${q}`;
+}
 
 /** Recados da última montagem (ex.: vídeo que este aparelho não conseguiu abrir). */
 let avisosDaMontagem: string[] = [];
@@ -989,7 +999,7 @@ function renderSobre(): string {
       </dl>
       <div class="sobre-autor">
         <span class="sobre-autor-icone" aria-hidden="true">${ICONES_EST.fitaP}</span>
-        <p>Feito por <strong>Vinícius Costa</strong>.<br />O Rebobina ainda está em teste: se algo der errado, me conta.</p>
+        <p>Feito por <strong>Vinícius Costa</strong>.<br />O Rebobina ainda está em teste: se algo der errado ou se tiver uma ideia, <a class="sobre-contato" href="${linkContato('Rebobina: feedback')}" aria-label="Mandar um e-mail para quem criou o Rebobina" title="Mandar um e-mail">me conta ${ICONES_EST.carta}</a></p>
       </div>
       <div class="sobre-links">
         <button type="button" class="sobre-link" id="btn-sobre-exemplo">Ver uma fita de exemplo ▶</button>
@@ -1305,7 +1315,7 @@ function renderPrevia(): string {
       <div class="section-header" style="margin-bottom: 0; flex-wrap: wrap; gap: 10px;">
         <div>
           <h1 class="est-nome est-nome-fixo">${escapeHtml(fita.titulo)}</h1>
-          <div class="est-meta">${processando ? 'MONTANDO' : 'GRAVANDO'} · ${escapeHtml((ESTILOS_INFO[fita.estilo]?.nome ?? fita.estilo).toUpperCase())} · ${escapeHtml(filtroNome.toUpperCase())} · ${escapeHtml(labelFormato(fita.formato))}</div>
+          <div class="est-meta">${montando ? 'MONTANDO' : 'GRAVANDO'} · ${escapeHtml((ESTILOS_INFO[fita.estilo]?.nome ?? fita.estilo).toUpperCase())} · ${escapeHtml(filtroNome.toUpperCase())} · ${escapeHtml(labelFormato(fita.formato))}</div>
         </div>
       </div>
         <div class="vhs-progress-card">
@@ -1322,8 +1332,8 @@ function renderPrevia(): string {
           </div>
           <p class="render-eta"><span id="render-eta">${escapeHtml(textoTempoRestante())}</span>${ehCelular ? ' · deixe esta tela aberta e o celular desbloqueado' : ''}</p>
           <div class="render-cancelar">
-            <button type="button" class="est-btn-contorno render-parar" id="btn-cancelar-gravacao"><span class="render-parar-icone" aria-hidden="true"></span>${processando ? 'Parar e voltar' : 'Parar gravação'}</button>
-            <span>${processando ? 'Você volta para escolher os vídeos e a música.' : 'Você volta ao estúdio com tudo como estava.'}</span>
+            <button type="button" class="est-btn-contorno render-parar" id="btn-cancelar-gravacao"><span class="render-parar-icone" aria-hidden="true"></span>${montando ? 'Parar e voltar' : 'Parar gravação'}</button>
+            <span>${montando ? 'Você volta para escolher os vídeos e a música.' : 'Você volta ao estúdio com tudo como estava.'}</span>
           </div>
           <div class="vcr-display-box">
             <div class="vcr-display-header">
@@ -1487,7 +1497,7 @@ function bindEvents() {
     const versao = (btn.dataset.versao ?? '16:9') as VersaoFita;
     const arquivo = await lerMp4(id, versao);
     if (!arquivo) {
-      alert('Não encontrei o vídeo guardado desta fita neste aparelho. Ele pode ter sido apagado pelo navegador.');
+      mostrarErro('Não achei o vídeo desta fita', 'Ele pode ter sido apagado pelo navegador para liberar espaço. As informações da fita continuam na estante.', undefined, 'abrindo fita guardada');
       return null;
     }
     return { url: URL.createObjectURL(arquivo), fita: estante.find((f) => f.id === id), versao };
@@ -1644,18 +1654,19 @@ function bindEvents() {
 
   document.getElementById('btn-gerar')?.addEventListener('click', async () => {
     if (rascunho.videos.length === 0) {
-      alert('Selecione pelo menos 1 vídeo para gravar sua fita.');
+      mostrarErro('Faltam os vídeos', 'Escolha pelo menos 1 vídeo no Passo 1 para gravar a sua fita.', undefined, 'antes de montar');
       return;
     }
 
     if (rascunho.modoAudio === 'arquivo' && !rascunho.musica) {
-      alert('Escolha uma música ou mude para a aba "Não tenho MP3 (Usar Mixtape)".');
+      mostrarErro('Falta a música', 'Escolha uma música no Passo 2 ou toque em "Trilha da Rebobina" para usar uma das nossas.', undefined, 'antes de montar');
       return;
     }
 
     let etapa = 'começando';
     avisosDaMontagem = [];
     montagemCancelada = false;
+    montando = true;
     iniciarRelogio();
     try {
       processando = true;
@@ -1809,6 +1820,7 @@ function bindEvents() {
       await new Promise((r) => setTimeout(r, 400));
       pararRotacaoCuriosidades();
       radioVhs97.parar();
+      montando = false;
       if (previaAtual) {
         previaAtual.statusRender = '';
         previaAtual.progressoPct = 100;
@@ -1816,6 +1828,7 @@ function bindEvents() {
       }
     } catch (erro) {
       if (montagemCancelada) return;
+      montando = false;
       console.error(erro);
       processando = false;
       pararRotacaoCuriosidades();
@@ -1938,9 +1951,10 @@ class GravacaoCancelada extends Error {}
 
 function cancelarGravacao() {
   if (!previaAtual) return;
-  if (processando) {
+  if (montando) {
     // Ainda montando: volta para escolher vídeos e música, com tudo selecionado
     montagemCancelada = true;
+    montando = false;
     processando = false;
     pararRotacaoCuriosidades();
     radioVhs97.parar();
@@ -2139,12 +2153,25 @@ function mostrarErro(titulo: string, texto: string, erro?: unknown, etapa = '') 
   const folha = document.createElement('dialog');
   folha.id = 'folha-erro';
   folha.className = 'est-folha est-folha-pequena';
+  // Aviso simples (sem erro técnico): só o texto e um botão
+  if (erro === undefined) {
+    folha.innerHTML = `
+      <h2>${escapeHtml(titulo)}</h2>
+      <p>${escapeHtml(texto)}</p>
+      <div class="est-folha-botoes"><button type="button" class="est-btn-claro erro-fechar">Entendi</button></div>`;
+    document.body.appendChild(folha);
+    folha.querySelector<HTMLButtonElement>('.erro-fechar')!.onclick = () => folha.close();
+    folha.addEventListener('close', () => folha.remove());
+    folha.showModal();
+    return;
+  }
   folha.innerHTML = `
     <h2>${escapeHtml(titulo)}</h2>
     <p>${escapeHtml(texto)}</p>
     <details class="erro-detalhes"><summary>Detalhes técnicos</summary><pre>${escapeHtml(tecnico)}</pre></details>
     <div class="est-folha-botoes">
       <button type="button" class="est-btn-claro erro-copiar">Copiar detalhes</button>
+      <a class="est-btn-contorno erro-email" href="${linkContato(`Rebobina: erro (${etapa || 'sem etapa'})`, `Oi! Deu este erro no Rebobina:\n\n${tecnico}\n\nO que eu estava fazendo:\n`)}">${ICONES_EST.carta} Mandar por e-mail</a>
       <button type="button" class="est-link erro-fechar">Fechar</button>
     </div>`;
   document.body.appendChild(folha);

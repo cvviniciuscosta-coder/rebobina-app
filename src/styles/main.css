@@ -1059,3 +1059,13 @@ button.sobre-link { background: none; border: none; padding: 0; cursor: pointer;
 /* Logo sem a tarja preta: o preto do fundo da imagem some na cor da página (o desenho não muda) */
 .brand-logo { border-radius: 0; mix-blend-mode: lighten; }
 #btn-ver-estante .ent-icone svg { width: 26px; height: 26px; }
+
+/* TV em pé: o rodapé fica só com o TV / Celular, centralizado e dentro da moldura */
+.est-tv.is-vertical .est-tv-rodape { justify-content: center; padding-left: 0; padding-right: 0; }
+.est-tv.is-vertical .est-tv-rodape > span:first-child,
+.est-tv.is-vertical .est-tv-rodape > .est-led { display: none; }
+.est-tv.is-vertical .est-formato button { padding-left: 9px; padding-right: 9px; }
+.sobre-contato { display: inline-flex; align-items: center; gap: 5px; color: var(--stripe-mustard); font-weight: 700; text-decoration: none; white-space: nowrap; }
+.sobre-contato svg { width: 15px; height: 15px; }
+#folha-erro .erro-email { height: 42px; border-radius: 12px; font-size: .86rem; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; box-sizing: border-box; }
+#folha-erro .erro-email svg { width: 16px; height: 16px; }

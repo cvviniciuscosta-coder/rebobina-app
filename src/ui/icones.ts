@@ -5,6 +5,7 @@ export const ICONES = {
 };
 
 export const ICONES_EST = {
+  carta: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.2"/><path d="M3.8 7l8.2 6 8.2-6"/></svg>`,
   fitas: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="18" height="7.5" rx="1.6"/><circle cx="8.3" cy="7.25" r="1.5"/><circle cx="15.7" cy="7.25" r="1.5"/><rect x="3" y="13" width="18" height="7.5" rx="1.6"/><circle cx="8.3" cy="16.75" r="1.5"/><circle cx="15.7" cy="16.75" r="1.5"/></svg>`,
   inicio: `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3.5" y="6" width="2.6" height="12" rx="1"/><path d="M13 6v12L6.5 12zM21 6v12l-6.5-6z"/></svg>`,
   etiquetaL: `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.2"/><path d="M6.5 9.5h11M6.5 13h7"/><path d="M3 15.5h18" stroke-width="1.6"/></svg>`,
