@@ -1026,3 +1026,32 @@ main { padding-bottom: 24px; }
 .shelf-capa[tabindex="-1"] .shelf-capa-play { display: none; }
 .render-eta { margin: -2px 0 2px; font-size: .76rem; color: #a8a299; text-align: center; line-height: 1.45; }
 .render-eta span { color: #e9dcc4; font-weight: 600; }
+
+/* Logo clicável */
+.brand-botao { padding: 0; border: none; background: none; cursor: pointer; line-height: 0; border-radius: 10px; }
+.brand-botao:focus-visible { outline: 2px solid var(--stripe-mustard); outline-offset: 3px; }
+
+/* Topo da página inicial: TV + texto e caminhos */
+.home-hero { max-width: 520px; margin: 0 auto; padding: 26px 0 8px; display: flex; flex-direction: column; gap: 14px; }
+.home-hero .home-tv { margin-bottom: 8px; }
+.home-texto { display: flex; flex-direction: column; gap: 14px; }
+@media (min-width: 900px) {
+  .home-hero { max-width: 980px; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 40px; align-items: center; padding-top: 34px; }
+  .home-hero .home-tv { width: 100%; margin: 0; }
+}
+
+/* Estante: capinhas no tamanho de miniatura, três por linha no computador */
+.home-hero + .shelf { margin-top: 30px; padding-top: 26px; border-top: 1px solid rgba(244,239,230,.08); }
+@media (min-width: 900px) {
+  .shelf { max-width: 980px; }
+  .shelf-lista { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .shelf-titulo { font-size: 1.7rem; }
+}
+
+/* Sobre: links */
+.sobre-links { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 2px 0 10px; }
+.sobre-links .sobre-link { margin: 0; }
+button.sobre-link { background: none; border: none; padding: 0; cursor: pointer; font-family: var(--font-ui); }
+
+/* Folha de "gravação parada" */
+#folha-parou .est-btn-claro, #folha-parou .est-btn-contorno { height: 44px; border-radius: 12px; font-size: .88rem; width: 100%; }

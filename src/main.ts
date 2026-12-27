@@ -984,9 +984,12 @@ function renderSobre(): string {
       </dl>
       <div class="sobre-autor">
         <span class="sobre-autor-icone" aria-hidden="true">${ICONES_EST.fitaP}</span>
-        <p>Feito por <strong>Vinícius Costa</strong>, em Fortaleza, com saudade das fitas de 96. O Rebobina ainda está em teste: se algo der errado, me conta.</p>
+        <p>Feito por <strong>Vinícius Costa</strong>.<br />O Rebobina ainda está em teste: se algo der errado, me conta.</p>
       </div>
-      <a class="sobre-link" href="https://github.com/cvviniciuscosta-coder/rebobina-app" target="_blank" rel="noopener">Ver o código no GitHub ↗</a>
+      <div class="sobre-links">
+        <button type="button" class="sobre-link" id="btn-sobre-exemplo">Ver uma fita de exemplo ▶</button>
+        <a class="sobre-link" href="https://github.com/cvviniciuscosta-coder/rebobina-app" target="_blank" rel="noopener">Ver o código no GitHub ↗</a>
+      </div>
       <p class="sobre-rodape">Rebobina · versão 1.1 · em teste</p>
     </dialog>
   `;
@@ -998,7 +1001,7 @@ function render() {
   app.innerHTML = `
     <div class="app-shell">
       <header class="topbar">
-        <img src="/topo_semleg.png" alt="Rebobina" class="brand-logo" />
+        <button type="button" class="brand-botao" id="btn-logo" aria-label="Rebobina: ir para a página inicial"><img src="/topo_semleg.png" alt="Rebobina" class="brand-logo" /></button>
         <div class="topbar-acoes">
           <nav class="topo-painel" aria-label="Navegação">
             ${
@@ -1041,7 +1044,7 @@ function render() {
         tela === 'estante' || tela === 'nova-fita'
           ? `<footer class="rodape">
                <div class="vhs-stripes rodape-listras" aria-hidden="true"><span></span><span></span><span></span></div>
-               <p>Feito por Vinícius Costa em Fortaleza · <button type="button" class="rodape-sobre" id="btn-rodape-sobre">sobre o Rebobina</button></p>
+               <p>Feito por Vinícius Costa · <button type="button" class="rodape-sobre" id="btn-rodape-sobre">sobre o Rebobina</button></p>
              </footer>`
           : ''
       }
@@ -1073,15 +1076,16 @@ function renderEstante(): string {
       <span><strong>Ver com vídeos de exemplo</strong><span>Sem vídeos à mão? A gente monta uma fita de demonstração.</span></span>
     </button>`;
 
-  if (estante.length === 0) {
-    return `
-      <section class="ent">
-        <div class="home-tv" aria-label="Exemplo de fita gravada no Rebobina">
-          <div class="home-tv-tela">
-            <video src="/demo.mp4" poster="/demo-capa.jpg" autoplay muted loop playsinline preload="auto" aria-hidden="true"></video>
-          </div>
-          <div class="home-tv-base"><span>REBOBINA</span><i aria-hidden="true"></i></div>
+  // Topo da página inicial: sempre igual, com a TV tocando uma fita e os dois caminhos
+  const hero = `
+    <section class="home-hero">
+      <div class="home-tv" aria-label="Exemplo de fita gravada no Rebobina">
+        <div class="home-tv-tela">
+          <video src="/demo.mp4" poster="/demo-capa.jpg" autoplay muted loop playsinline preload="auto" aria-hidden="true"></video>
         </div>
+        <div class="home-tv-base"><span>REBOBINA</span><i aria-hidden="true"></i></div>
+      </div>
+      <div class="home-texto">
         <p class="shelf-slogan">Rebobine o que você viveu.</p>
         <h1 class="ent-titulo">Seus vídeos soltos viram uma fita</h1>
         <p class="ent-sub">Junte os vídeos do celular ou da câmera antiga e uma música. O Rebobina corta no ritmo e devolve tudo com cara de VHS dos anos 90.</p>
@@ -1089,15 +1093,17 @@ function renderEstante(): string {
         ${cartaoNova}
         ${botaoExemplo}
         <p class="ent-privacidade shelf-privacidade">Seus vídeos não saem do seu aparelho.</p>
-      </section>
-    `;
-  }
+      </div>
+    </section>`;
+
+  if (estante.length === 0) return hero;
 
   return `
+    ${hero}
     <section class="ent shelf">
       <div class="shelf-cabeca">
         <div>
-          <h1 class="ent-titulo">Sua estante</h1>
+          <h2 class="ent-titulo">Sua estante</h2>
           <p class="shelf-slogan">Suas memórias merecem um clipe.</p>
         </div>
         <span class="shelf-conta">${estante.length} ${estante.length === 1 ? 'FITA' : 'FITAS'}</span>
@@ -1341,6 +1347,18 @@ function bindEvents() {
   const dialogSobre = document.getElementById('dialog-sobre') as HTMLDialogElement | null;
   document.getElementById('btn-sobre')?.addEventListener('click', () => dialogSobre?.showModal());
   document.getElementById('btn-rodape-sobre')?.addEventListener('click', () => dialogSobre?.showModal());
+  // Logo: volta para a página inicial (a estante), do mesmo jeito que o botão da estante
+  document.getElementById('btn-logo')?.addEventListener('click', () => {
+    if (tela === 'estante') window.scrollTo({ top: 0, behavior: 'smooth' });
+    else document.getElementById('btn-voltar')?.click();
+  });
+  document.getElementById('btn-sobre-exemplo')?.addEventListener('click', () => {
+    dialogSobre?.close();
+    if (tela !== 'estante') document.getElementById('btn-voltar')?.click();
+    setTimeout(() => {
+      if (tela === 'estante') document.getElementById('btn-exemplo')?.click();
+    }, 60);
+  });
   document.getElementById('btn-fechar-sobre')?.addEventListener('click', () => dialogSobre?.close());
   dialogSobre?.addEventListener('click', (e) => {
     if (e.target === dialogSobre) dialogSobre.close();
@@ -1908,6 +1926,30 @@ function cancelarGravacao() {
   previaAtual.progressoPct = 0;
   estudioSujo = true;
   render();
+  perguntarDepoisDeParar();
+}
+
+/** Depois de parar a gravação: continuar ajustando ou desistir desta fita. */
+function perguntarDepoisDeParar() {
+  document.getElementById('folha-parou')?.remove();
+  const folha = document.createElement('dialog');
+  folha.id = 'folha-parou';
+  folha.className = 'est-folha est-folha-pequena';
+  folha.innerHTML = `
+    <h2>Gravação parada</h2>
+    <p>Quer continuar ajustando esta fita ou desistir dela?</p>
+    <div class="est-folha-botoes">
+      <button type="button" class="est-btn-claro parou-estudio">Voltar ao estúdio</button>
+      <button type="button" class="est-btn-contorno parou-descartar">Descartar esta fita</button>
+    </div>`;
+  document.body.appendChild(folha);
+  folha.querySelector<HTMLButtonElement>('.parou-estudio')!.onclick = () => folha.close();
+  folha.querySelector<HTMLButtonElement>('.parou-descartar')!.onclick = () => {
+    folha.close();
+    sairDoEstudio(true);
+  };
+  folha.addEventListener('close', () => folha.remove());
+  folha.showModal();
 }
 
 async function iniciarRenderizacaoMp4() {
