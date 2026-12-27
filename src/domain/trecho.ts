@@ -1,8 +1,13 @@
 import { type RitmoMusical } from '../audio/analisador';
+import { ehIOS } from '../ui/plataforma';
 
 export type DuracaoAlvo = 'inteira' | 60 | 30;
 
-export const DURACAO_MAXIMA = 180;
+/**
+ * Maior duração de um clipe. No iPhone é menor porque o vídeo pronto fica na memória
+ * até terminar de gravar, e o Safari fecha a página se ela passar do limite dele.
+ */
+export const DURACAO_MAXIMA = ehIOS ? 240 : 420;
 
 export interface Trecho {
   /** Onde o clipe começa dentro da música (s). */
@@ -25,11 +30,7 @@ export function escolherTrecho(
 ): Trecho {
   if (alvo === 'inteira' || duracaoMusica <= alvo + 2) {
     if (duracaoMusica <= DURACAO_MAXIMA) return { inicio: 0, duracao: duracaoMusica };
-    const fortes = (ritmo?.batidas.length ? ritmo.batidas : picos).filter(
-      (p) => p >= DURACAO_MAXIMA - 15 && p <= DURACAO_MAXIMA
-    );
-    const fim = fortes.length ? fortes[fortes.length - 1] : DURACAO_MAXIMA;
-    return { inicio: 0, duracao: Math.min(DURACAO_MAXIMA, fim + 1.2) };
+    return { inicio: 0, duracao: fimNaturalAntesDe(DURACAO_MAXIMA, picos, ritmo) };
   }
 
   const energiaMedia = (ini: number, fim: number) => {
@@ -69,6 +70,44 @@ export function escolherTrecho(
   if (finais.length) duracao = finais[finais.length - 1] - melhor + 0.6;
   duracao = Math.min(duracao, duracaoMusica - melhor);
   return { inicio: Number(melhor.toFixed(3)), duracao: Number(duracao.toFixed(3)) };
+}
+
+/**
+ * Música maior que o limite: termina no ponto mais calmo do último meio minuto
+ * (normalmente o fim de uma frase), no início de um compasso. Assim o fade final
+ * cai num respiro da música, e não no meio de um verso.
+ */
+function fimNaturalAntesDe(limite: number, picos: number[], ritmo: RitmoMusical | null): number {
+  const janelaIni = limite - 30;
+  let candidatos: number[] = [];
+  if (ritmo && ritmo.confianca >= 0.2 && ritmo.batidas.length) {
+    for (let i = ritmo.faseCompasso; i < ritmo.batidas.length; i += 4) {
+      const b = ritmo.batidas[i];
+      if (b >= janelaIni && b <= limite - 1) candidatos.push(b);
+    }
+  }
+  if (!candidatos.length) candidatos = picos.filter((p) => p >= janelaIni && p <= limite - 1);
+  if (!candidatos.length) return limite;
+  if (!ritmo || !ritmo.energia.length) return candidatos[candidatos.length - 1] + 0.3;
+  // Energia média nos 2 s antes de cada candidato: quanto menor, mais "fim de frase"
+  const energiaAntes = (t: number) => {
+    const a = Math.max(0, Math.floor((t - 2) * 2));
+    const b = Math.min(ritmo.energia.length, Math.ceil(t * 2));
+    let soma = 0;
+    for (let i = a; i < b; i++) soma += ritmo.energia[i];
+    return b > a ? soma / (b - a) : 1;
+  };
+  let melhor = candidatos[candidatos.length - 1];
+  let melhorNota = Infinity;
+  for (const c of candidatos) {
+    // leve preferência por terminar mais perto do limite (aproveita mais a música)
+    const nota = energiaAntes(c) - ((c - janelaIni) / 30) * 0.05;
+    if (nota < melhorNota) {
+      melhorNota = nota;
+      melhor = c;
+    }
+  }
+  return Number((melhor + 0.3).toFixed(3));
 }
 
 /** Recorta e desloca a análise da música para o trecho, como se ele começasse em 0. */

@@ -1055,3 +1055,7 @@ button.sobre-link { background: none; border: none; padding: 0; cursor: pointer;
 
 /* Folha de "gravação parada" */
 #folha-parou .est-btn-claro, #folha-parou .est-btn-contorno { height: 44px; border-radius: 12px; font-size: .88rem; width: 100%; }
+
+/* Logo sem a tarja preta: o preto do fundo da imagem some na cor da página (o desenho não muda) */
+.brand-logo { border-radius: 0; mix-blend-mode: lighten; }
+#btn-ver-estante .ent-icone svg { width: 26px; height: 26px; }

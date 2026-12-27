@@ -49,7 +49,8 @@ import { radioVhs97 } from './audio/radioVhs';
 import { desenharCarimbo, renderizarVideoclipe } from './media/motorVideo';
 import { converterParaH264, gravarComWebCodecs, webCodecsDisponivel, type FormatoSaida } from './media/gravadorWebCodecs';
 
-type TelaAtiva = 'estante' | 'nova-fita' | 'previa';
+/** 'inicio' é a apresentação do app (aberta pelo logo quando já existem fitas). */
+type TelaAtiva = 'inicio' | 'estante' | 'nova-fita' | 'previa';
 type ModoAudio = 'arquivo' | 'mixtape';
 
 const STORAGE_KEY = 'rebobina_fitas_v1';
@@ -334,6 +335,9 @@ function formatarMinSeg(seg: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+/** Abre a fita de demonstração (definida em bindEvents, onde estão as ações da tela). */
+let iniciarExemplo: (btn: HTMLButtonElement | null) => Promise<void> = async () => undefined;
+
 /** Recados da última montagem (ex.: vídeo que este aparelho não conseguiu abrir). */
 let avisosDaMontagem: string[] = [];
 
@@ -586,7 +590,8 @@ function renderFinal(): string {
   const slug = (p.fita.titulo || 'minha fita').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'fita';
   const ritmo = ESTILOS_INFO[p.fita.estilo]?.nome ?? '';
   const estilo = ERAS_ESTILO[p.fita.filtro]?.curto ?? '';
-  const podeEnviar = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  // Compartilhar vídeo só funciona de verdade no celular (no computador, o natural é baixar)
+  const podeEnviar = ehCelular && typeof navigator !== 'undefined' && typeof navigator.share === 'function';
   // No celular, postar é o que a pessoa quer fazer: vira o botão principal (com a versão em pé, se houver)
   const compartilharPrimeiro = podeEnviar && ehCelular;
   const versaoPostar: '16:9' | '9:16' = compartilharPrimeiro && temCel ? '9:16' : versaoFinal;
@@ -641,7 +646,7 @@ function renderFinal(): string {
       </div>
 
       <div class="est-final-acoes">
-        <p class="est-final-aviso">Sua fita está gravada. ${compartilharPrimeiro ? 'Poste direto nos Stories ou mande no WhatsApp.' : 'Baixe ou envie direto para o WhatsApp e o Instagram.'}</p>
+        <p class="est-final-aviso">Sua fita está gravada. ${compartilharPrimeiro ? 'Poste direto nos Stories ou mande no WhatsApp.' : 'Baixe o vídeo e poste onde quiser.'}</p>
         ${
           compartilharPrimeiro
             ? `<button type="button" class="est-btn-claro est-postar" id="btn-enviar-mp4">${ICONES_EST.enviar} ${versaoPostar === '9:16' ? 'Postar nos Stories / WhatsApp' : 'Enviar para WhatsApp / Instagram'}</button>`
@@ -976,7 +981,7 @@ function renderSobre(): string {
         <dt>Música</dt>
         <dd>MP3, WAV, M4A ou OGG, ou o som de um vídeo seu (de um show que você filmou, por exemplo). O clipe dura o mesmo que a música, e os cortes seguem as batidas dela.</dd>
         <dt>Duração</dt>
-        <dd>Até 3 minutos. Em músicas maiores, o clipe termina numa batida forte perto de 3:00, com fade no final.</dd>
+        <dd>A música inteira, até 7 minutos (4 no iPhone). Se ela passar disso, o clipe termina num momento calmo perto do limite, com fade. Também dá para escolher só 1 minuto ou 30 segundos, com a parte mais forte da música.</dd>
         <dt>Arquivo final</dt>
         <dd>MP4 (H.264 + AAC) em 1280×720 para TV ou 720×1280 para celular, cerca de 35 MB por minuto.</dd>
         <dt>Funciona offline</dt>
@@ -1005,7 +1010,7 @@ function render() {
         <div class="topbar-acoes">
           <nav class="topo-painel" aria-label="Navegação">
             ${
-              tela !== 'estante'
+              tela !== 'estante' && tela !== 'inicio'
                 ? `<button type="button" class="topo-btn" id="btn-topo-voltar" aria-label="Voltar" title="Voltar">${ICONES_EST.voltar}</button>`
                 : ''
             }
@@ -1017,7 +1022,7 @@ function render() {
             }
           </nav>
           ${
-            tela === 'estante'
+            tela === 'estante' || tela === 'inicio'
               ? `<button type="button" class="topo-cta" id="btn-nova-fita">
                    <span class="topo-cta-icone">${ICONES_EST.fitaP}</span>
                    <span class="topo-cta-txt"><span class="topo-cta-longo">Gravar fita nova</span><span class="topo-cta-curto">Nova fita</span></span>
@@ -1035,13 +1040,15 @@ function render() {
         ${
           tela === 'estante'
             ? renderEstante()
-            : tela === 'nova-fita'
+            : tela === 'inicio'
+              ? renderInicio()
+              : tela === 'nova-fita'
               ? renderNovaFita()
               : renderPrevia()
         }
       </main>
       ${
-        tela === 'estante' || tela === 'nova-fita'
+        tela === 'estante' || tela === 'nova-fita' || tela === 'inicio'
           ? `<footer class="rodape">
                <div class="vhs-stripes rodape-listras" aria-hidden="true"><span></span><span></span><span></span></div>
                <p>Feito por Vinícius Costa · <button type="button" class="rodape-sobre" id="btn-rodape-sobre">sobre o Rebobina</button></p>
@@ -1060,13 +1067,26 @@ function avisoIPhone(): string {
   return `<p class="aviso-beta"><strong>No iPhone o Rebobina ainda está em teste.</strong> Ao escolher os vídeos, marque os que quiser e toque em <strong>Adicionar</strong>, no canto de cima. Prefira poucos vídeos curtos e, se algo der errado, toque em “Copiar detalhes” e me mande.</p>`;
 }
 
-function renderEstante(): string {
+/**
+ * Apresentação do app: TV tocando uma fita, slogan e os caminhos.
+ * Sem fitas, é a primeira tela; com fitas, abre pelo logo e o botão principal leva à estante.
+ */
+function renderInicio(): string {
   const cartaoNova = `
     <button type="button" class="ent-passo ent-videos shelf-nova" id="btn-nova-fita-empty">
       <span class="ent-icone is-destaque">${ICONES_EST.fita}</span>
       <span class="ent-texto">
         <strong>${estante.length ? 'Gravar uma fita nova' : 'Gravar a primeira fita'}</strong>
         <span class="ent-dica">Junte vídeos e uma música. A gente monta o clipe.</span>
+      </span>
+    </button>`;
+
+  const cartaoEstante = `
+    <button type="button" class="ent-passo ent-videos shelf-nova" id="btn-ver-estante">
+      <span class="ent-icone is-destaque">${ICONES_EST.fitas}</span>
+      <span class="ent-texto">
+        <strong>Ver minha estante</strong>
+        <span class="ent-dica">${estante.length} ${estante.length === 1 ? 'fita guardada' : 'fitas guardadas'}</span>
       </span>
     </button>`;
 
@@ -1090,16 +1110,18 @@ function renderEstante(): string {
         <h1 class="ent-titulo">Seus vídeos soltos viram uma fita</h1>
         <p class="ent-sub">Junte os vídeos do celular ou da câmera antiga e uma música. O Rebobina corta no ritmo e devolve tudo com cara de VHS dos anos 90.</p>
         ${avisoIPhone()}
-        ${cartaoNova}
+        ${estante.length ? cartaoEstante : cartaoNova}
         ${botaoExemplo}
         <p class="ent-privacidade shelf-privacidade">Seus vídeos não saem do seu aparelho.</p>
       </div>
     </section>`;
+  return hero;
+}
 
-  if (estante.length === 0) return hero;
+function renderEstante(): string {
+  if (estante.length === 0) return renderInicio();
 
   return `
-    ${hero}
     <section class="ent shelf">
       <div class="shelf-cabeca">
         <div>
@@ -1348,16 +1370,23 @@ function bindEvents() {
   document.getElementById('btn-sobre')?.addEventListener('click', () => dialogSobre?.showModal());
   document.getElementById('btn-rodape-sobre')?.addEventListener('click', () => dialogSobre?.showModal());
   // Logo: volta para a página inicial (a estante), do mesmo jeito que o botão da estante
+  // Logo: abre a apresentação do app (no meio de uma fita, sai pelo caminho normal da estante)
   document.getElementById('btn-logo')?.addEventListener('click', () => {
-    if (tela === 'estante') window.scrollTo({ top: 0, behavior: 'smooth' });
-    else document.getElementById('btn-voltar')?.click();
+    if (tela === 'previa' || tela === 'nova-fita') document.getElementById('btn-voltar')?.click();
+    if (tela === 'previa') return;
+    tela = estante.length ? 'inicio' : 'estante';
+    render();
+    window.scrollTo({ top: 0 });
+  });
+  document.getElementById('btn-ver-estante')?.addEventListener('click', () => {
+    tela = 'estante';
+    render();
+    window.scrollTo({ top: 0 });
   });
   document.getElementById('btn-sobre-exemplo')?.addEventListener('click', () => {
     dialogSobre?.close();
-    if (tela !== 'estante') document.getElementById('btn-voltar')?.click();
-    setTimeout(() => {
-      if (tela === 'estante') document.getElementById('btn-exemplo')?.click();
-    }, 60);
+    if (tela === 'previa') return document.getElementById('btn-voltar')?.click();
+    void iniciarExemplo(null);
   });
   document.getElementById('btn-fechar-sobre')?.addEventListener('click', () => dialogSobre?.close());
   dialogSobre?.addEventListener('click', (e) => {
@@ -1391,9 +1420,9 @@ function bindEvents() {
 
   document.getElementById('btn-nova-fita')?.addEventListener('click', abrirNovaFita);
   document.getElementById('btn-nova-fita-empty')?.addEventListener('click', abrirNovaFita);
-  document.getElementById('btn-exemplo')?.addEventListener('click', async (e) => {
-    const btn = e.currentTarget as HTMLButtonElement;
-    btn.disabled = true;
+  // Monta uma fita de demonstração com os vídeos de exemplo e uma trilha da Rebobina
+  iniciarExemplo = async (btn: HTMLButtonElement | null) => {
+    if (btn) btn.disabled = true;
     try {
       const nomes = ['praia', 'festa', 'estrada', 'fogos'];
       const arquivos = await Promise.all(
@@ -1414,10 +1443,11 @@ function bindEvents() {
       document.getElementById('btn-gerar')?.click();
     } catch (erro) {
       console.error(erro);
-      btn.disabled = false;
-      alert('Não consegui abrir os vídeos de exemplo agora. Tente de novo em instantes.');
+      if (btn) btn.disabled = false;
+      mostrarErro('Não consegui abrir os vídeos de exemplo', 'Verifique a internet e tente de novo em instantes.', erro, 'abrindo o exemplo');
     }
-  });
+  };
+  document.getElementById('btn-exemplo')?.addEventListener('click', (e) => void iniciarExemplo(e.currentTarget as HTMLButtonElement));
 
   const voltarEstante = () => {
     pararPlayer();
@@ -2343,13 +2373,16 @@ function iniciarTelaFinal() {
       const arquivo =
         arquivosProntos[versao] ?? new File([await (await fetch(url)).blob()], nomeArquivo, { type: 'video/mp4' });
       if (navigator.canShare && !navigator.canShare({ files: [arquivo] })) {
-        alert('Este navegador não deixa enviar vídeos direto. Use o botão Baixar e envie pela galeria.');
+        mostrarErro('Este navegador não envia vídeos direto', 'Use o botão Baixar e depois envie pela galeria do celular.', undefined, 'compartilhando');
         return;
       }
       await navigator.share({ files: [arquivo], title: p.fita.titulo });
       void guardarFitaComVideos();
     } catch (erro) {
-      if ((erro as DOMException)?.name !== 'AbortError') console.warn(erro);
+      if ((erro as DOMException)?.name !== 'AbortError') {
+        console.warn(erro);
+        mostrarErro('Não consegui abrir o compartilhar', 'Use o botão Baixar e depois envie pela galeria do celular.', erro, 'compartilhando');
+      }
     }
   });
   icone();
